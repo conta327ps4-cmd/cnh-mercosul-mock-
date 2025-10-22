@@ -1,0 +1,108 @@
+cnh-mercosul-mock/
+ ├─ cnhgen.py
+ ├─ assets/
+ │   ├─ template_frente.psd   (opcional, mas deixe o caminho)
+ │   ├─ template_verso.psd
+ │   └─ hologram.png
+ ├─ photos/
+ │   └─ .gitkeep
+ ├─ output/
+ │   └─ .gitkeep
+ ├─ requirements.txt
+ ├─ README.md
+ └─ .gitignore
+
+
+requirements.txt
+
+
+Pillow==10.2.0
+qrcode[pil]==7.4.2
+psd-tools==1.9.24
+python-barcode==0.15.1
+
+
+cnhgen.py
+
+
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Gera CNH MERCOSUL fake com QR-code funcional
+"""
+import os, json, datetime, qrcode, uuid
+from PIL import Image, ImageDraw, ImageFont
+
+ASSETS      = "assets"
+PHOTOS      = "photos"
+OUTPUT      = "output"
+TEMPLATE_F  = f"{ASSETS}/template_frente.psd"
+HOLO        = f"{ASSETS}/hologram.png"
+FONT_T      = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"  # ajuste para Windows/Mac
+
+def fmt_cpf(cpf:str)->str:
+    return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
+
+def mkqr(data:dict)->Image:
+    return qrcode.make(json.dumps(data, separators=(',',':')))
+
+def paste_photo(base:Image, path:str)->None:
+    foto = Image.open(path).convert("RGB")
+    foto = foto.resize((413,531))          # slot padrão da CNH
+    base.paste(foto, (133, 242))
+
+def paste_holo(base:Image)->None:
+    holo = Image.open(HOLO)
+    holo = holo.resize((base.width, base.height))
+    base.paste(holo, (0,0), holo)
+
+def draw_text(draw:ImageDraw.Draw, data:dict)->None:
+    font = ImageFont.truetype(FONT_T, 28)
+    draw.text((133, 820), data['nome'], font=font, fill="black")
+    draw.text((133, 900), fmt_cpf(data['cpf']), font=font, fill="black")
+    draw.text((133, 960), data['reg'], font=font, fill="black")
+    draw.text((400, 960), data['cat'], font=font, fill="black")
+    draw.text((133,1020), data['uf'], font=font, fill="black")
+    draw.text((400,1020), data['val'], font=font, fill="black")
+
+def build(data:dict, foto_path:str)->Image:
+    # usa um blank 1240×992 px caso não tenha PSD
+    base = Image.new("RGB", (1240, 992), "white")
+    draw = ImageDraw.Draw(base)
+    paste_photo(base, foto_path)
+    paste_holo(base)
+    draw_text(draw, data)
+    # QR no verso
+    qr = mkqr(data)
+    base.paste(qr.resize((200,200)), (1010, 750))
+    return base
+
+def main():
+    os.makedirs(PHOTOS, exist_ok=True)
+    os.makedirs(OUTPUT, exist_ok=True)
+
+    nome   = input("Nome completo: ").strip().upper()
+    cpf    = input("CPF (apenas números): ").strip()
+    reg    = str(uuid.uuid4().int)[:11]          # registro fake 11 dígitos
+    cat    = input("Categoria [AB]: ").strip() or "AB"
+    uf     = input("UF [SP]: ").strip().upper() or "SP"
+    val    = (datetime.date.today().replace(year=datetime.date.today().year+9)).strftime("%d/%m/%Y")
+    foto   = input("Caminho da foto (jpg/png): ").strip()
+
+    payload = {"nome":nome,"cpf":cpf,"reg":reg,"cat":cat,"uf":uf,"val":val}
+    img = build(payload, foto)
+    out = f"{OUTPUT}/CNH_{nome.replace(' ','_')}.pdf"
+    img.save(out, resolution=300)
+    print(f"CNH salva em → {out}")
+
+if __name__ == "__main__":
+    main()
+
+
+.gitignore
+
+
+__pycache__/
+output/*.pdf
+photos/*.jpg
+photos/*.png
